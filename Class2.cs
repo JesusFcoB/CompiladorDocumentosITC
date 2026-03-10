@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
@@ -12,74 +13,76 @@ namespace compiladorDoc
 {
     public class CompiladorUniversal
     {
-       
+
         private readonly bool _modoDebug;
 
-        #region Palabras clave y patrones para análisis
-        // Palabras vacías (stop words)
-        private readonly HashSet<string> _stopWords = new()
+        // Expandidos para español
+        private readonly HashSet<string> _stopWords = new HashSet<string>
         {
-            "el", "la", "los", "las", "un", "una", "unos", "unas", "y", "e", "o", "u",
-            "de", "del", "a", "ante", "bajo", "con", "contra", "desde", "en", "entre",
-            "hacia", "hasta", "mediante", "para", "por", "según", "sin", "so", "sobre",
-            "tras", "lo", "le", "les", "me", "te", "se", "nos", "os"
+            "el", "la", "los", "las", "un", "una", "unos", "unas", "y", "e", "o", "u", "ni", "que",
+            "de", "del", "a", "ante", "bajo", "con", "contra", "desde", "en", "entre", "hacia", "hasta",
+            "mediante", "para", "por", "según", "sin", "so", "sobre", "tras", "durante", "mediante",
+            "lo", "le", "les", "me", "te", "se", "nos", "os", "mi", "tu", "su", "este", "ese", "aquel",
+            "esto", "eso", "aquello", "algún", "ningún", "todo", "cual", "cuales", "cuanto", "cuantos" // Más comunes en español
         };
 
-        // Verbos comunes
-        private readonly HashSet<string> _verbosComunes = new()
+        private readonly HashSet<string> _verbosComunes = new HashSet<string>
         {
-            "ser", "estar", "haber", "tener", "hacer", "poder", "decir", "ir", "ver",
-            "dar", "saber", "querer", "llegar", "pasar", "deber", "poner", "parecer",
-            "quedar", "creer", "hablar", "llevar", "dejar", "seguir", "encontrar",
-            "llamar", "venir", "pensar", "salir", "volver", "tomar", "conocer", "vivir",
-            "sentir", "tratar", "mirar", "contar", "empezar", "esperar", "buscar",
-            "necesitar", "comprar", "trabajar", "estudiar", "leer", "escribir",
-            "aprender", "enseñar", "ayudar", "enviar", "recibir", "comprar", "vender"
+            "ser", "estar", "haber", "tener", "hacer", "poder", "decir", "ir", "ver", "dar", "saber",
+            "querer", "llegar", "pasar", "deber", "poner", "parecer", "quedar", "creer", "hablar",
+            "llevar", "dejar", "seguir", "encontrar", "llamar", "venir", "pensar", "salir", "volver",
+            "tomar", "conocer", "vivir", "sentir", "tratar", "mirar", "contar", "empezar", "esperar",
+            "buscar", "necesitar", "comprar", "trabajar", "estudiar", "leer", "escribir", "aprender",
+            "enseñar", "ayudar", "enviar", "recibir", "vender", "jugar", "comer", "beber", "dormir", // Más verbos
+            "correr", "andar", "vivir", "morir", "nacer" // Conjugaciones básicas no incluidas, pero stemmer ayudará
         };
 
-        // Palabras de urgencia
-        private readonly HashSet<string> _palabrasUrgencia = new()
+        private readonly HashSet<string> _palabrasUrgencia = new HashSet<string>
         {
-            "urgente", "inmediato", "ya", "rápido", "pronto", "ahora mismo",
-            "emergencia", "importante", "critical", "asap", "urgency", "urge"
+            "urgente", "inmediato", "ya", "rápido", "pronto", "ahora mismo", "emergencia", "importante",
+            "crítico", "asap", "urgencia", "prisa", "apresurado", "inaplazable", "prioridad" // Más en español
         };
 
-        // Patrones para intenciones
-        private readonly Dictionary<Intencion, Regex> _patronesIntencion = new()
+        private readonly Dictionary<Intencion, Regex> _patronesIntencion = new Dictionary<Intencion, Regex>
         {
-            [Intencion.SALUDO] = new Regex(@"^(hola|buenos días|buenas tardes|buenas noches|hey|qué tal|saludos|buenas)", RegexOptions.IgnoreCase),
-            [Intencion.PREGUNTA] = new Regex(@"^(qué|quién|cuándo|dónde|por qué|cómo|cuál|cuánto|me puedes decir|sabes|conoces)", RegexOptions.IgnoreCase),
-            [Intencion.ORDEN] = new Regex(@"^(necesito|quiero|debes|tienes que|haz|busca|envía|manda|compra|llama|exijo)", RegexOptions.IgnoreCase),
-            [Intencion.DUDA] = new Regex(@"(no sé|no estoy seguro|tal vez|quizás|a lo mejor|dudo|incierto|probablemente)"),
-            [Intencion.QUEJA] = new Regex(@"(mal|peor|terrible|horrible|queja|problema|error|fallo|no funciona|no sirve)"),
-            [Intencion.PETICION] = new Regex(@"(podrías|puedes|ayúdame|necesito ayuda|me ayudas|por favor|te agradecería)"),
-            [Intencion.DESPEDIDA] = new Regex(@"^(adiós|chao|hasta luego|nos vemos|bye|hasta pronto|me voy)"),
-            [Intencion.INFORMACION] = new Regex(@"(información|info|datos|detalles|características|especificaciones)")
+            { Intencion.SALUDO, new Regex(@"^(hola|buenos días|buenas tardes|buenas noches|hey|qué tal|saludos|buenas|qué pasa|buen día)", RegexOptions.IgnoreCase) },
+            { Intencion.PREGUNTA, new Regex(@"^(qué|quién|cuándo|dónde|por qué|cómo|cuál|cuánto|me puedes decir|sabes|conoces|puedes explicar|dime|explícame)", RegexOptions.IgnoreCase) },
+            { Intencion.ORDEN, new Regex(@"^(necesito|quiero|debes|tienes que|haz|busca|envía|manda|compra|llama|exijo|haga|hagan)", RegexOptions.IgnoreCase) },
+            { Intencion.DUDA, new Regex(@"(no sé|no estoy seguro|tal vez|quizás|a lo mejor|dudo|incierto|probablemente|posiblemente)", RegexOptions.IgnoreCase) },
+            { Intencion.QUEJA, new Regex(@"(mal|peor|terrible|horrible|queja|problema|error|fallo|no funciona|no sirve|fatal|desastre)", RegexOptions.IgnoreCase) },
+            { Intencion.PETICION, new Regex(@"(podrías|puedes|ayúdame|necesito ayuda|me ayudas|por favor|te agradecería|si puedes|favor de)", RegexOptions.IgnoreCase) },
+            { Intencion.DESPEDIDA, new Regex(@"^(adiós|chao|hasta luego|nos vemos|bye|hasta pronto|me voy|cuídate|saludos finales)", RegexOptions.IgnoreCase) },
+            { Intencion.INFORMACION, new Regex(@"(información|info|datos|detalles|características|especificaciones|explica|describe)", RegexOptions.IgnoreCase) },
+            // Nueva: AFIRMACION
+            { Intencion.AFIRMACION, new Regex(@"(sí|claro|exacto|de acuerdo|correcto|afirmativo|estoy de acuerdo)", RegexOptions.IgnoreCase) }
         };
-        #endregion
+
         public CompiladorUniversal(bool modoDebug = false)
         {
             _modoDebug = modoDebug;
         }
 
-        // Método principal: detecta automáticamente el tipo de entrada
-        public AnalisisResult Compilar(string entrada)
+        // Método principal ampliado: soporta lista de entradas (archivos o textos)
+        public List<AnalisisResult> Compilar(List<string> entradas)
         {
-            if (File.Exists(entrada))
+            var resultados = new List<AnalisisResult>();
+            foreach (var entrada in entradas)
             {
-                return CompilarDocumento(entrada);
+                if (File.Exists(entrada))
+                {
+                    resultados.Add(CompilarDocumento(entrada));
+                }
+                else
+                {
+                    resultados.Add(CompilarFrase(entrada));
+                }
             }
-            else
-            {
-                return CompilarFrase(entrada);
-            }
+            return resultados;
         }
 
-        #region Métodos específicos para cada tipo de entrada
         public AnalisisResult CompilarDocumento(string filePath)
         {
-            if (_modoDebug) Console.WriteLine("Detectado: DOCUMENTO COMPLETO");
-
+            if (_modoDebug) Console.WriteLine("📄 Detectado: DOCUMENTO COMPLETO");
             string textoCompleto = ExtraerTexto(filePath);
             return ProcesarTexto(textoCompleto, TipoEntrada.DOCUMENTO_COMPLETO);
         }
@@ -93,37 +96,50 @@ namespace compiladorDoc
         public ConversacionResult CompilarConversacion(List<string> mensajes)
         {
             if (_modoDebug) Console.WriteLine("💭 Detectado: CONVERSACIÓN");
-
             var resultado = new ConversacionResult
             {
                 TipoEntrada = TipoEntrada.CONVERSACION,
                 TextoOriginal = string.Join("\n", mensajes),
-                MensajesIndividuales = new List<AnalisisResult>()
+                MensajesIndividuales = mensajes.Select(m => CompilarFrase(m)).ToList()
             };
-
-            // Analizar cada mensaje individualmente
-            foreach (var mensaje in mensajes)
-            {
-                resultado.MensajesIndividuales.Add(ProcesarTexto(mensaje, TipoEntrada.FRASE_SIMPLE));
-            }
-
-            // Analizar la conversación completa
+            // Análisis global ampliado
             var textoCompleto = string.Join(" ", mensajes);
             var analisisGlobal = ProcesarTexto(textoCompleto, TipoEntrada.CONVERSACION);
-
-            // Copiar propiedades globales
             resultado.TemaPrincipal = analisisGlobal.TemaPrincipal;
             resultado.PalabrasClave = analisisGlobal.PalabrasClave;
             resultado.Sentimiento = analisisGlobal.Sentimiento;
             resultado.Intencion = Intencion.INFORMACION;
             resultado.ResumenAutomatico = GenerarResumenConversacion(resultado.MensajesIndividuales);
             resultado.TonoConversacion = DeterminarTonoConversacion(resultado.MensajesIndividuales);
-
+            // Nuevo: Participantes (asumiendo formato "Usuario: texto")
+            resultado.ParticipacionPorUsuario = mensajes.GroupBy(m => m.Split(':').FirstOrDefault()?.Trim() ?? "Desconocido")
+                .ToDictionary(g => g.Key, g => g.Count());
+            resultado.TotalParticipantes = resultado.ParticipacionPorUsuario.Count;
             return resultado;
         }
-        #endregion
 
-        #region Método central de procesamiento de texto
+        // Sobrecarga para una sola entrada (la más usada en consola)
+        public AnalisisResult Compilar(string entrada)
+        {
+            if (string.IsNullOrWhiteSpace(entrada))
+            {
+                Console.WriteLine("Entrada vacía detectada.");
+                return new AnalisisResult { TextoOriginal = "", ResumenAutomatico = "Sin contenido" };
+            }
+
+            entrada = entrada.Trim();
+
+            if (File.Exists(entrada))
+            {
+                if (_modoDebug) Console.WriteLine($"→ Detectado como archivo: {entrada}");
+                return CompilarDocumento(entrada);
+            }
+            else
+            {
+                if (_modoDebug) Console.WriteLine("→ Detectado como texto directo");
+                return CompilarFrase(entrada);
+            }
+        }
         private AnalisisResult ProcesarTexto(string texto, TipoEntrada tipoEntrada)
         {
             var resultado = new AnalisisResult
@@ -132,113 +148,88 @@ namespace compiladorDoc
                 TextoOriginal = texto
             };
 
-            // FASE 1: Análisis Léxico
+            // FASE 1: Detección de idioma (simple, basada en stop words)
+            resultado.IdiomaDetectado = DetectarIdioma(texto);
+
+            // FASE 2: Análisis Léxico ampliado
             var tokens = Tokenizar(texto);
             resultado.NumeroTokens = tokens.Count;
 
-            // FASE 2: Análisis Sintáctico
+            // FASE 3: Análisis Sintáctico
             var parrafos = AnalizarParrafos(tokens);
             resultado.NumeroParrafos = parrafos.Count;
 
-            // FASE 3: Análisis Semántico Básico
+            // FASE 4: Análisis Semántico Básico
             resultado.FrecuenciaPalabras = CalcularFrecuenciaPalabras(tokens);
             resultado.PalabrasClave = ExtraerPalabrasClave(resultado.FrecuenciaPalabras);
             resultado.Verbos = ExtraerVerbos(tokens);
             resultado.EsPregunta = DetectarSiEsPregunta(texto);
             resultado.EsUrgente = DetectarUrgencia(texto);
 
-            // FASE 4: Detectar Intención
+            // Nuevo: Stemming y TF-IDF
+            var stems = AplicarStemming(resultado.PalabrasClave);
+            resultado.TfIdfPalabras = CalcularTfIdf(resultado.FrecuenciaPalabras, new List<Dictionary<string, int>> { resultado.FrecuenciaPalabras }); // Simple para un doc
+
+            // FASE 5: Detectar Intención
             var deteccionIntencion = DetectarIntencion(texto);
             resultado.Intencion = deteccionIntencion.Item1;
             resultado.ConfianzaIntencion = deteccionIntencion.Item2;
 
-            // FASE 5: Análisis de Sentimiento
+            // FASE 6: Análisis de Sentimiento ampliado
             var sentimiento = AnalizarSentimiento(texto);
             resultado.Sentimiento = sentimiento.Item1;
             resultado.PuntuacionSentimiento = sentimiento.Item2;
 
-            // FASE 6: Extraer Entidades
+            // FASE 7: Extraer Entidades ampliadas
             resultado.Entidades = ExtraerEntidades(texto);
-            resultado.ConteoEntidades = resultado.Entidades
-                .GroupBy(e => e.Tipo)
-                .ToDictionary(g => g.Key, g => g.Count());
+            resultado.ConteoEntidades = resultado.Entidades.GroupBy(e => e.Tipo).ToDictionary(g => g.Key, g => g.Count());
 
-            // FASE 7: Determinar Tema
+            // FASE 8: Determinar Tema
             resultado.TemaPrincipal = DeterminarTema(resultado.PalabrasClave, resultado.Verbos);
 
-            // FASE 8: Clasificar
+            // FASE 9: Clasificar
             var clasificacion = ClasificarEntrada(resultado);
             resultado.Clasificacion = clasificacion.Item1;
             resultado.ConfianzaClasificacion = clasificacion.Item2;
 
-            // FASE 9: Generar Título
+            // FASE 10: Generar Título
             resultado.Titulo = GenerarTitulo(resultado);
 
-            // FASE 10: Generar Sugerencias
+            // FASE 11: Generar Sugerencias y Respuesta
             resultado.Sugerencias = GenerarSugerencias(resultado);
             resultado.RespuestaSugerida = SugerirRespuesta(resultado);
 
-            // FASE 11: Generar Resumen
+            // FASE 12: Generar Resumen
             resultado.ResumenAutomatico = GenerarResumen(resultado);
+
+            // Nuevo: Complejidad y Nube de palabras
+            resultado.NivelComplejidad = CalcularComplejidad(texto);
+            resultado.NubePalabras = GenerarNubePalabras(resultado.FrecuenciaPalabras);
 
             return resultado;
         }
-        #endregion
 
-        #region Estructuras de datos para resultados
-        // ===== MÉTODOS DE ANÁLISIS =====
+        // === MÉTODOS AMPLIADOS ===
 
         private List<Token> Tokenizar(string texto)
         {
             var tokens = new List<Token>();
-            int posicion = 0;
-
-            while (posicion < texto.Length)
+            // Regex ampliado para español: palabras con acentos, ñ, contracciones, emails, urls, números con decimales
+            var regex = new Regex(@"[\wáéíóúñÁÉÍÓÚÑ]+(?:['-][\wáéíóúñÁÉÍÓÚÑ]+)?|https?://\S+|\b[\w\.-]+@[\w\.-]+\b|\d+(?:[.,]\d+)?|[¿¡\p{P}]");
+            int pos = 0;
+            foreach (Match m in regex.Matches(texto))
             {
-                char c = texto[posicion];
-
-                if (char.IsLetter(c))
+                string valor = m.Value;
+                string tipo = valor switch
                 {
-                    int inicio = posicion;
-                    while (posicion < texto.Length && char.IsLetter(texto[posicion]))
-                        posicion++;
-
-                    tokens.Add(new Token
-                    {
-                        Tipo = "PALABRA",
-                        Valor = texto.Substring(inicio, posicion - inicio),
-                        Posicion = inicio
-                    });
-                }
-                else if (char.IsDigit(c))
-                {
-                    int inicio = posicion;
-                    while (posicion < texto.Length && char.IsDigit(texto[posicion]))
-                        posicion++;
-
-                    tokens.Add(new Token
-                    {
-                        Tipo = "NUMERO",
-                        Valor = texto.Substring(inicio, posicion - inicio),
-                        Posicion = inicio
-                    });
-                }
-                else if (char.IsWhiteSpace(c))
-                {
-                    posicion++;
-                }
-                else
-                {
-                    tokens.Add(new Token
-                    {
-                        Tipo = "SIGNO",
-                        Valor = c.ToString(),
-                        Posicion = posicion
-                    });
-                    posicion++;
-                }
+                    var v when Regex.IsMatch(v, @"^\d+(?:[.,]\d+)?$") => "NUMERO",
+                    var v when v.Contains("@") && v.Contains(".") => "EMAIL",
+                    var v when v.StartsWith("http") => "URL",
+                    var v when Regex.IsMatch(v, @"^[¿¡\p{P}]$") => "SIGNO",
+                    _ => "PALABRA"
+                };
+                tokens.Add(new Token { Tipo = tipo, Valor = valor, Posicion = m.Index });
             }
-
             return tokens;
         }
 
@@ -246,13 +237,10 @@ namespace compiladorDoc
         {
             var parrafos = new List<Parrafo>();
             var parrafoActual = new Parrafo { NumeroLinea = 1 };
-
             foreach (var token in tokens)
             {
                 parrafoActual.Tokens.Add(token);
-
-                if (token.Valor == "." || token.Valor == "!" || token.Valor == "?" ||
-                    token.Valor == "\n" || token.Valor == "\r")
+                if (token.Valor == "." || token.Valor == "!" || token.Valor == "?" || token.Valor == "\n" || token.Valor == "\r")
                 {
                     if (parrafoActual.Tokens.Count > 1)
                     {
@@ -261,60 +249,39 @@ namespace compiladorDoc
                     }
                 }
             }
-
-            if (parrafoActual.Tokens.Any())
-                parrafos.Add(parrafoActual);
-
+            if (parrafoActual.Tokens.Any()) parrafos.Add(parrafoActual);
             return parrafos;
         }
 
         private Dictionary<string, int> CalcularFrecuenciaPalabras(List<Token> tokens)
         {
-            var frecuencias = new Dictionary<string, int>();
-
+            var frecuencias = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             foreach (var token in tokens.Where(t => t.Tipo == "PALABRA"))
             {
                 string palabra = token.Valor.ToLower();
-
                 if (palabra.Length > 2 && !_stopWords.Contains(palabra))
                 {
-                    if (!frecuencias.ContainsKey(palabra))
-                        frecuencias[palabra] = 0;
-                    frecuencias[palabra]++;
+                    frecuencias[palabra] = frecuencias.GetValueOrDefault(palabra) + 1;
                 }
             }
-
             return frecuencias;
         }
-        #endregion
 
-        #region Elementos de análisis semántico y clasificación
         private List<string> ExtraerPalabrasClave(Dictionary<string, int> frecuencias, int cantidad = 10)
         {
-            return frecuencias
-                .OrderByDescending(kvp => kvp.Value)
-                .Take(cantidad)
-                .Select(kvp => kvp.Key)
-                .ToList();
+            return frecuencias.OrderByDescending(kvp => kvp.Value).Take(cantidad).Select(kvp => kvp.Key).ToList();
         }
 
         private List<string> ExtraerVerbos(List<Token> tokens)
         {
-            return tokens
-                .Where(t => t.Tipo == "PALABRA" && _verbosComunes.Contains(t.Valor.ToLower()))
-                .Select(t => t.Valor.ToLower())
-                .Distinct()
-                .ToList();
+            return tokens.Where(t => t.Tipo == "PALABRA" && _verbosComunes.Contains(t.Valor.ToLower()))
+                         .Select(t => t.Valor.ToLower()).Distinct().ToList();
         }
 
         private bool DetectarSiEsPregunta(string texto)
         {
-            return texto.TrimEnd().EndsWith("?") ||
-                   texto.ToLower().StartsWith("qué") ||
-                   texto.ToLower().StartsWith("cómo") ||
-                   texto.ToLower().StartsWith("dónde") ||
-                   texto.ToLower().StartsWith("cuándo") ||
-                   texto.ToLower().StartsWith("por qué");
+            return texto.TrimEnd().EndsWith("?") || texto.StartsWith("¿") ||
+                   Regex.IsMatch(texto.ToLower(), @"^(qué|quién|cuándo|dónde|por qué|cómo|cuál|cuánto)");
         }
 
         private bool DetectarUrgencia(string texto)
@@ -326,18 +293,12 @@ namespace compiladorDoc
         {
             double maxPuntuacion = 0;
             Intencion intencionDetectada = Intencion.INDETERMINADA;
-
             foreach (var patron in _patronesIntencion)
             {
                 var match = patron.Value.Match(texto);
                 if (match.Success)
                 {
-                    double puntuacion = 1.0;
-
-                    // Ajustar puntuación según la longitud del match
-                    if (match.Length > 5) puntuacion += 0.2;
-                    if (match.Index == 0) puntuacion += 0.3;
-
+                    double puntuacion = 1.0 + (match.Length > 5 ? 0.2 : 0) + (match.Index == 0 ? 0.3 : 0);
                     if (puntuacion > maxPuntuacion)
                     {
                         maxPuntuacion = puntuacion;
@@ -345,77 +306,49 @@ namespace compiladorDoc
                     }
                 }
             }
-
-            // Si termina con ?, es probablemente pregunta
             if (texto.TrimEnd().EndsWith("?") && maxPuntuacion < 0.5)
-            {
                 return Tuple.Create(Intencion.PREGUNTA, 0.7);
-            }
-
-            return Tuple.Create(intencionDetectada, maxPuntuacion);
+            return Tuple.Create(intencionDetectada, maxPuntuacion / 1.5); // Normalizado
         }
 
         private Tuple<Sentimiento, double> AnalizarSentimiento(string texto)
         {
             var palabrasPositivas = new Dictionary<string, double>
             {
-                ["bueno"] = 0.8,
-                ["excelente"] = 1.0,
-                ["genial"] = 0.9,
-                ["fantástico"] = 1.0,
-                ["feliz"] = 0.8,
-                ["contento"] = 0.7,
-                ["alegre"] = 0.7,
-                ["mejor"] = 0.6,
-                ["gracias"] = 0.8,
-                ["perfecto"] = 1.0,
-                ["maravilloso"] = 1.0,
-                ["increíble"] = 0.9
+                {"bueno", 0.8}, {"excelente", 1.0}, {"genial", 0.9}, {"fantástico", 1.0}, {"feliz", 0.8},
+                {"contento", 0.7}, {"alegre", 0.7}, {"mejor", 0.6}, {"gracias", 0.8}, {"perfecto", 1.0},
+                {"maravilloso", 1.0}, {"increíble", 0.9}, {"estupendo", 0.9}, {"magnífico", 1.0}, {"positivo", 0.7} // Más
             };
-
             var palabrasNegativas = new Dictionary<string, double>
             {
-                ["mal"] = -0.7,
-                ["malo"] = -0.8,
-                ["terrible"] = -1.0,
-                ["horrible"] = -1.0,
-                ["triste"] = -0.8,
-                ["enojado"] = -0.8,
-                ["problema"] = -0.6,
-                ["error"] = -0.6,
-                ["peor"] = -0.9,
-                ["odio"] = -1.0,
-                ["queja"] = -0.6,
-                ["fallo"] = -0.7
+                {"mal", -0.7}, {"malo", -0.8}, {"terrible", -1.0}, {"horrible", -1.0}, {"triste", -0.8},
+                {"enojado", -0.8}, {"problema", -0.6}, {"error", -0.6}, {"peor", -0.9}, {"odio", -1.0},
+                {"queja", -0.6}, {"fallo", -0.7}, {"desastre", -1.0}, {"fatal", -0.9}, {"negativo", -0.7} // Más
             };
+            var negadores = new HashSet<string> { "no", "nunca", "jamás", "ni", "tampoco" };
 
             double puntuacion = 0;
             int contador = 0;
-            string textoLower = texto.ToLower();
-
-            foreach (var palabra in palabrasPositivas)
+            var palabras = texto.ToLower().Split(' ');
+            for (int i = 0; i < palabras.Length; i++)
             {
-                if (textoLower.Contains(palabra.Key))
+                string palabra = palabras[i];
+                double valor = 0;
+                if (palabrasPositivas.TryGetValue(palabra, out double pos)) valor = pos;
+                else if (palabrasNegativas.TryGetValue(palabra, out double neg)) valor = neg;
+
+                if (valor != 0)
                 {
-                    puntuacion += palabra.Value;
+                    // Manejo de negación: si hay negador antes, invertir
+                    if (i > 0 && negadores.Contains(palabras[i - 1]))
+                        valor = -valor;
+                    puntuacion += valor;
                     contador++;
                 }
             }
 
-            foreach (var palabra in palabrasNegativas)
-            {
-                if (textoLower.Contains(palabra.Key))
-                {
-                    puntuacion += palabra.Value;
-                    contador++;
-                }
-            }
-
-            if (contador == 0)
-                return Tuple.Create(Sentimiento.NEUTRAL, 0.0);
-
+            if (contador == 0) return Tuple.Create(Sentimiento.NEUTRAL, 0.0);
             double media = puntuacion / contador;
-
             Sentimiento sentimiento = media switch
             {
                 > 0.5 => Sentimiento.MUY_POSITIVO,
@@ -424,25 +357,27 @@ namespace compiladorDoc
                 < -0.1 => Sentimiento.NEGATIVO,
                 _ => Sentimiento.NEUTRAL
             };
-
             return Tuple.Create(sentimiento, media);
         }
 
         private List<Entidad> ExtraerEntidades(string texto)
         {
             var entidades = new List<Entidad>();
-
-            // Patrones de entidades
             var patrones = new Dictionary<string, Regex>
             {
-                ["EMAIL"] = new Regex(@"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b"),
-                ["URL"] = new Regex(@"https?:\/\/[^\s]+|www\.[^\s]+"),
-                ["TELEFONO"] = new Regex(@"\+?\d{1,4}?[-.\s]?\(?\d{1,3}?\)?[-.\s]?\d{1,4}[-.\s]?\d{1,4}[-.\s]?\d{1,9}"),
-                ["FECHA"] = new Regex(@"\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b|\b\d{1,2}\s+(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\s+\d{4}\b"),
-                ["MONEDA"] = new Regex(@"\$\s?\d+(?:\.\d{2})?|\d+\s?(?:dólares|euros|pesos|€|USD|EUR)"),
-                ["HORA"] = new Regex(@"\b\d{1,2}:\d{2}\s?(?:AM|PM|am|pm)?\b"),
-                ["HASHTAG"] = new Regex(@"#\w+"),
-                ["MENCION"] = new Regex(@"@\w+")
+                {"EMAIL", new Regex(@"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b")},
+                {"URL", new Regex(@"https?:\/\/[^\s]+|www\.[^\s]+")},
+                {"TELEFONO", new Regex(@"\+?\d{1,4}?[-.\s]?\(?\d{1,3}?\)?[-.\s]?\d{1,4}[-.\s]?\d{1,4}[-.\s]?\d{1,9}")},
+                {"FECHA", new Regex(@"\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b|\b\d{1,2}\s+(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\s+\d{4}\b")},
+                {"MONEDA", new Regex(@"\$\s?\d+(?:\.\d{2})?|\d+\s?(?:dólares|euros|pesos|€|USD|EUR|MXN)")},
+                {"HORA", new Regex(@"\b\d{1,2}:\d{2}\s?(?:AM|PM|am|pm)?\b")},
+                {"HASHTAG", new Regex(@"#\w+")},
+                {"MENCION", new Regex(@"@\w+")},
+                // Nuevas para México/Español
+                {"RFC", new Regex(@"\b[A-Z]{3,4}\d{6}[A-Z0-9]{3}\b")}, // RFC mexicano
+                {"CURP", new Regex(@"\b[A-Z]{4}\d{6}[HM][A-Z]{5}[A-Z\d]{2}\b")}, // CURP
+                {"CP", new Regex(@"\b\d{5}\b")}, // Código Postal (simple)
+                {"PLACA_MX", new Regex(@"\b[A-Z]{3}-\d{3}-[A-Z]?\b|\b\d{3}-[A-Z]{3}\b")} // Placas vehículos MX
             };
 
             foreach (var patron in patrones)
@@ -459,7 +394,6 @@ namespace compiladorDoc
                     });
                 }
             }
-
             return entidades;
         }
 
@@ -472,286 +406,211 @@ namespace compiladorDoc
 
         private string DeterminarTema(List<string> palabrasClave, List<string> verbos)
         {
-            if (!palabrasClave.Any() && !verbos.Any())
-                return "indeterminado";
-
-            var combinacion = new List<string>();
-            combinacion.AddRange(verbos.Take(2));
-            combinacion.AddRange(palabrasClave.Take(3));
-
+            if (!palabrasClave.Any() && !verbos.Any()) return "indeterminado";
+            var combinacion = verbos.Take(3).Concat(palabrasClave.Take(5)).ToList();
             return string.Join(" ", combinacion);
         }
 
         private Tuple<TipoDocumento, double> ClasificarEntrada(AnalisisResult resultado)
         {
-            // Clasificación específica para frases simples
-            if (resultado.TipoEntrada == TipoEntrada.FRASE_SIMPLE)
-            {
-                if (resultado.Intencion == Intencion.SALUDO)
-                    return Tuple.Create(TipoDocumento.MENSAJE, 0.9);
-                if (resultado.Entidades.Any(e => e.Tipo == "HASHTAG"))
-                    return Tuple.Create(TipoDocumento.TWEET, 0.8);
-                if (resultado.NumeroParrafos == 1 && resultado.TextoOriginal.Length < 280)
-                    return Tuple.Create(TipoDocumento.TWEET, 0.7);
-                if (resultado.TextoOriginal.Contains("chat") || resultado.TextoOriginal.Contains("whatsapp"))
-                    return Tuple.Create(TipoDocumento.CHAT, 0.8);
-                return Tuple.Create(TipoDocumento.MENSAJE, 0.6);
-            }
-
-            // Clasificación para documentos completos
             var palabrasTipo = new Dictionary<TipoDocumento, HashSet<string>>
             {
-                [TipoDocumento.CONTRATO] = new HashSet<string> { "cláusula", "contrato", "partes", "acuerdo", "firma" },
-                [TipoDocumento.FACTURA] = new HashSet<string> { "factura", "total", "iva", "importe", "cliente" },
-                [TipoDocumento.NOTICIA] = new HashSet<string> { "noticia", "periódico", "fuentes", "según", "informó" },
-                [TipoDocumento.INFORME] = new HashSet<string> { "informe", "análisis", "resultados", "conclusión" },
-                [TipoDocumento.CORREO] = new HashSet<string> { "estimado", "saludos", "adjunto", "recibido" },
-                [TipoDocumento.CURRICULUM] = new HashSet<string> { "experiencia", "formación", "educación", "habilidades" }
+                {TipoDocumento.CONTRATO, new HashSet<string> {"cláusula", "contrato", "partes", "acuerdo", "firma", "testigo", "notario"}},
+                {TipoDocumento.FACTURA, new HashSet<string> {"factura", "total", "iva", "importe", "cliente", "proveedor", "cfdi"}},
+                {TipoDocumento.NOTICIA, new HashSet<string> {"noticia", "periódico", "fuentes", "según", "informó", "reportero"}},
+                {TipoDocumento.INFORME, new HashSet<string> {"informe", "análisis", "resultados", "conclusión", "recomendaciones"}},
+                {TipoDocumento.CORREO, new HashSet<string> {"estimado", "saludos", "adjunto", "recibido", "asunto"}},
+                {TipoDocumento.CURRICULUM, new HashSet<string> {"experiencia", "formación", "educación", "habilidades", "cv"}},
+                // Nuevos
+                {TipoDocumento.LEGAL_MX, new HashSet<string> {"ley", "artículo", "código", "juicio", "demanda", "sat", "imss"}},
+                {TipoDocumento.CHAT, new HashSet<string> {"hola", "bye", "ok", "jaja", "lol", "whatsapp"}}
             };
 
             double maxPuntuacion = 0;
             TipoDocumento mejorClasificacion = TipoDocumento.DESCONOCIDO;
-
             foreach (var tipo in palabrasTipo)
             {
-                double puntuacion = resultado.PalabrasClave.Count(p => tipo.Value.Contains(p)) * 2;
+                double puntuacion = resultado.PalabrasClave.Count(p => tipo.Value.Contains(p.ToLower())) * 2;
                 puntuacion += resultado.Entidades.Count(e => tipo.Value.Contains(e.Valor.ToLower()));
-
                 if (puntuacion > maxPuntuacion)
                 {
                     maxPuntuacion = puntuacion;
                     mejorClasificacion = tipo.Key;
                 }
             }
-
-            double confianza = maxPuntuacion > 0 ? Math.Min(100, maxPuntuacion * 10) : 0;
+            double confianza = maxPuntuacion > 0 ? Math.Min(1.0, maxPuntuacion / 10.0) : 0;
             return Tuple.Create(mejorClasificacion, confianza);
         }
-        #endregion
 
-        #region Generación de título, sugerencias, respuestas y resúmenes
         private string GenerarTitulo(AnalisisResult resultado)
         {
             if (resultado.TipoEntrada == TipoEntrada.FRASE_SIMPLE)
-            {
-                return resultado.TextoOriginal.Length > 50
-                    ? resultado.TextoOriginal[..47] + "..."
-                    : resultado.TextoOriginal;
-            }
+                return resultado.TextoOriginal.Length > 50 ? resultado.TextoOriginal.Substring(0, 47) + "..." : resultado.TextoOriginal;
 
-            // Para documentos, usar primeras palabras del texto REAL
-            var oraciones = resultado.TextoOriginal.Split(new[] { '.', '!', '?' },
-                                                          StringSplitOptions.RemoveEmptyEntries);
-
+            var oraciones = Regex.Split(resultado.TextoOriginal, @"[.!?]");
             if (oraciones.Any())
             {
-                string primeraOracion = oraciones[0].Trim();
-                if (primeraOracion.Length > 50)
-                    return primeraOracion[..47] + "...";
-                else if (!string.IsNullOrWhiteSpace(primeraOracion))
-                    return primeraOracion;
+                string primera = oraciones[0].Trim();
+                if (!string.IsNullOrEmpty(primera))
+                    return primera.Length > 50 ? primera.Substring(0, 47) + "..." : primera;
             }
-
-            // Fallback a palabras clave si no hay oraciones claras
-            return resultado.PalabrasClave.Any()
-                ? string.Join(" ", resultado.PalabrasClave.Take(5)).ToUpper()
-                : "DOCUMENTO";
+            return string.Join(" ", resultado.PalabrasClave.Take(5)).ToUpper();
         }
 
         private List<string> GenerarSugerencias(AnalisisResult resultado)
         {
             var sugerencias = new List<string>();
-
+            if (resultado.EsUrgente) sugerencias.Add("⚠️ Priorizar: Esto parece urgente.");
             switch (resultado.Intencion)
             {
-                case Intencion.PREGUNTA:
-                    sugerencias.Add("¿Necesitas más información sobre este tema?");
-                    sugerencias.Add("Puedo buscar detalles adicionales");
-                    break;
-                case Intencion.ORDEN:
-                    sugerencias.Add("Procesando tu solicitud...");
-                    break;
-                case Intencion.QUEJA:
-                    sugerencias.Add("Lamento el inconveniente. ¿Puedo ayudarte a resolverlo?");
-                    break;
-                case Intencion.SALUDO:
-                    sugerencias.Add("¿En qué puedo ayudarte hoy?");
-                    break;
-                case Intencion.DUDA:
-                    sugerencias.Add("Podemos resolverlo juntos. ¿Qué necesitas saber?");
-                    break;
+                case Intencion.PREGUNTA: sugerencias.AddRange(new[] { "¿Más detalles?", "Puedo investigar más." }); break;
+                case Intencion.ORDEN: sugerencias.Add("Procesando solicitud..."); break;
+                case Intencion.QUEJA: sugerencias.Add("Lamento el problema. ¿Cómo ayudar?"); break;
+                case Intencion.SALUDO: sugerencias.Add("¿En qué ayudo hoy?"); break;
+                case Intencion.DUDA: sugerencias.Add("Aclaremos eso juntos."); break;
+                case Intencion.AFIRMACION: sugerencias.Add("Entendido, continuemos."); break;
             }
-
-            if (resultado.EsUrgente)
-            {
-                sugerencias.Insert(0, "⚠️ Esto parece URGENTE - Priorizando...");
-            }
-
-            if (resultado.Verbos.Contains("comprar") || resultado.Verbos.Contains("necesitar"))
-            {
-                sugerencias.Add("¿Quieres ver opciones disponibles?");
-            }
-
+            if (resultado.Verbos.Contains("comprar")) sugerencias.Add("¿Ver opciones de compra?");
             return sugerencias.Distinct().ToList();
         }
 
         private string SugerirRespuesta(AnalisisResult resultado)
         {
-            if (resultado.ConfianzaIntencion < 0.5)
-                return "¿Puedes ser más específico?";
-
+            if (resultado.ConfianzaIntencion < 0.5) return "¿Puedes aclarar?";
             return resultado.Intencion switch
             {
-                Intencion.SALUDO => "¡Hola! ¿Cómo estás?",
-                Intencion.PREGUNTA => "Buena pregunta. Déjame pensar...",
-                Intencion.ORDEN => "Claro, en eso estoy.",
-                Intencion.QUEJA => "Lo siento mucho. Veamos cómo solucionarlo.",
-                Intencion.PETICION => "Por supuesto, con gusto te ayudo.",
-                Intencion.DUDA => "Entiendo tu duda. Aclaremos eso.",
-                Intencion.DESPEDIDA => "¡Hasta luego! Que tengas un buen día.",
-                _ => "Entendido. ¿Algo más?"
+                Intencion.SALUDO => "¡Hola! ¿Cómo va?",
+                Intencion.PREGUNTA => "Buena pregunta, déjame ver...",
+                Intencion.ORDEN => "De inmediato.",
+                Intencion.QUEJA => "Lo siento, resolvámoslo.",
+                Intencion.PETICION => "Con gusto ayudo.",
+                Intencion.DUDA => "Entiendo, aclaremos.",
+                Intencion.DESPEDIDA => "¡Hasta pronto!",
+                Intencion.AFIRMACION => "Perfecto, sigamos.",
+                _ => "Entendido."
             };
         }
 
         private string GenerarResumen(AnalisisResult resultado)
         {
-            if (resultado.TipoEntrada == TipoEntrada.FRASE_SIMPLE)
-            {
-                return resultado.TextoOriginal;
-            }
-
             var partes = new List<string>();
-
-            if (resultado.PalabrasClave.Any())
-            {
-                partes.Add($"Documento sobre {string.Join(", ", resultado.PalabrasClave.Take(3))}.");
-            }
-
-            partes.Add($"Contiene {resultado.NumeroParrafos} párrafos.");
-
-            if (resultado.Entidades.Any())
-            {
-                var tiposEntidades = resultado.Entidades.Select(e => e.Tipo).Distinct();
-                partes.Add($"Menciona {string.Join(", ", tiposEntidades)}.");
-            }
-
+            if (resultado.PalabrasClave.Any()) partes.Add($"Tema: {string.Join(", ", resultado.PalabrasClave.Take(3))}.");
+            partes.Add($"Párrafos: {resultado.NumeroParrafos}.");
+            if (resultado.Entidades.Any()) partes.Add($"Entidades: {string.Join(", ", resultado.ConteoEntidades.Keys)}.");
+            partes.Add($"Complejidad: {resultado.NivelComplejidad:F1} (fácil si >60).");
             return string.Join(" ", partes);
         }
 
         private string GenerarResumenConversacion(List<AnalisisResult> mensajes)
         {
-            var preguntas = mensajes.Count(m => m.Intencion == Intencion.PREGUNTA);
-            var ordenes = mensajes.Count(m => m.Intencion == Intencion.ORDEN);
-            var positivos = mensajes.Count(m => m.Sentimiento == Sentimiento.POSITIVO || m.Sentimiento == Sentimiento.MUY_POSITIVO);
-
-            return $"Conversación de {mensajes.Count} mensajes. " +
-                   $"{preguntas} preguntas, {ordenes} solicitudes. " +
-                   $"Tono general: {(positivos > mensajes.Count / 2 ? "positivo" : "neutral")}.";
+            int preguntas = mensajes.Count(m => m.EsPregunta);
+            int urgentes = mensajes.Count(m => m.EsUrgente);
+            return $"Conversación de {mensajes.Count} msgs. {preguntas} preguntas, {urgentes} urgentes. Tono: {DeterminarTonoConversacion(mensajes)}.";
         }
-
-        #endregion
 
         private string DeterminarTonoConversacion(List<AnalisisResult> mensajes)
         {
             if (mensajes.Any(m => m.EsUrgente)) return "urgente";
-            if (mensajes.Count(m => m.Intencion == Intencion.PREGUNTA) > mensajes.Count * 0.5) return "inquisitivo";
+            if (mensajes.Count(m => m.EsPregunta) > mensajes.Count * 0.5) return "inquisitivo";
             if (mensajes.Count(m => m.Intencion == Intencion.ORDEN) > mensajes.Count * 0.3) return "directivo";
+            if (mensajes.Average(m => m.PuntuacionSentimiento) > 0.2) return "positivo";
             return "informal";
         }
 
         private string ExtraerTexto(string filePath)
         {
-            try
+            if (!File.Exists(filePath)) return "ERROR: Archivo no encontrado.";
+            using (Parser parser = new Parser(filePath))
             {
-                Console.WriteLine($"📂 Usando GroupDocs.Parser para leer: {filePath}");
-
-                if (!File.Exists(filePath))
+                if (parser.Features.Text)
                 {
-                    return $"ERROR: Archivo no encontrado en {filePath}";
-                }
-
-                using (Parser parser = new Parser(filePath))
-                {
-                    if (parser.Features.Text)
+                    using (TextReader reader = parser.GetText())
                     {
-                        using (TextReader reader = parser.GetText())
-                        {
-                            if (reader != null)
-                            {
-                                string textoExtraido = reader.ReadToEnd();
-
-                                Console.WriteLine($"✅ GroupDocs.Parser extrajo {textoExtraido.Length} caracteres");
-
-                                // ===== NUEVO: LIMPIAR METADATOS =====
-                                string textoLimpio = LimpiarMetadatos(textoExtraido);
-
-                                Console.WriteLine($"🧹 Después de limpiar: {textoLimpio.Length} caracteres");
-                                Console.WriteLine($"📝 Texto limpio: \"{textoLimpio}\"");
-
-                                return textoLimpio;
-                            }
-                        }
+                        string texto = reader?.ReadToEnd() ?? "Sin texto.";
+                        return LimpiarMetadatos(texto);
                     }
-
-                    return "El archivo no contiene texto extraíble";
                 }
             }
-            catch (Exception ex)
-            {
-                return $"ERROR con GroupDocs.Parser: {ex.Message}";
-            }
+            return "Archivo no legible.";
         }
 
-        // NUEVO MÉTODO PARA LIMPIAR METADATOS
         private string LimpiarMetadatos(string texto)
         {
-            if (string.IsNullOrWhiteSpace(texto))
-                return texto;
-
-            // Lista de palabras de metadatos a eliminar
-            var metadatosComunes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-    {
-        "evaluation", "only", "created", "microsoft", "word", "office",
-        "assessment", "test", "demo", "trial", "version", "document",
-        "property", "metadata", "author", "company", "last modified",
-        "created by", "modified by", "revision", "page", "section"
-    };
-
-            // Dividir en líneas y filtrar
-            var lineas = texto.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-            var lineasLimpia = new List<string>();
-
-            foreach (var linea in lineas)
+            var metadatos = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
-                string lineaTrim = linea.Trim();
+                "evaluation", "only", "created", "microsoft", "word", "office", "assessment", "test", "demo",
+                "trial", "version", "document", "property", "metadata", "author", "company", "last modified",
+                "created by", "modified by", "revision", "page", "section", "confidential" // Más
+            };
+            var lineas = texto.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                              .Where(l => !string.IsNullOrWhiteSpace(l) && l.Length > 3)
+                              .Where(l => l.Split(' ').Any(w => !metadatos.Contains(w.Trim('.', ',', ';', ':').ToLower())))
+                              .ToList();
+            return string.Join(" ", lineas);
+        }
 
-                // Ignorar líneas vacías o muy cortas
-                if (string.IsNullOrWhiteSpace(lineaTrim) || lineaTrim.Length < 3)
-                    continue;
+        // === NUEVOS MÉTODOS ===
 
-                // Ignorar líneas que son SOLO metadatos
-                bool esSoloMetadato = true;
-                var palabras = lineaTrim.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+        private string DetectarIdioma(string texto)
+        {
+            // Simple: cuenta stop words en español
+            int countEspanol = _stopWords.Count(sw => texto.ToLower().Contains(sw));
+            return countEspanol > 5 ? "Español" : "Desconocido";
+        }
 
-                foreach (var palabra in palabras)
-                {
-                    string palabraLimpia = palabra.Trim('.', ',', ';', ':').ToLower();
-                    if (!metadatosComunes.Contains(palabraLimpia) && palabraLimpia.Length > 2)
-                    {
-                        esSoloMetadato = false;
-                        break;
-                    }
-                }
-
-                if (!esSoloMetadato || palabras.Length == 1)
-                {
-                    lineasLimpia.Add(lineaTrim);
-                }
+        private List<string> AplicarStemming(List<string> palabras)
+        {
+            // Stemmer simple para español (reglas básicas, no usa lib externa)
+            var stems = new List<string>();
+            foreach (var p in palabras)
+            {
+                string stem = p.ToLower();
+                if (stem.EndsWith("ando") || stem.EndsWith("iendo")) stem = stem.Substring(0, stem.Length - 4);
+                else if (stem.EndsWith("ar") || stem.EndsWith("er") || stem.EndsWith("ir")) stem = stem.Substring(0, stem.Length - 2);
+                else if (stem.EndsWith("es")) stem = stem.Substring(0, stem.Length - 2);
+                else if (stem.EndsWith("s")) stem = stem.Substring(0, stem.Length - 1);
+                stems.Add(stem);
             }
+            return stems.Distinct().ToList();
+        }
 
-            return string.Join(" ", lineasLimpia);
-        
-    }
+        private Dictionary<string, double> CalcularTfIdf(Dictionary<string, int> freq, List<Dictionary<string, int>> allDocs)
+        {
+            var tfidf = new Dictionary<string, double>();
+            int numDocs = allDocs.Count;
+            foreach (var kvp in freq)
+            {
+                double tf = (double)kvp.Value / freq.Values.Sum();
+                int df = allDocs.Count(d => d.ContainsKey(kvp.Key));
+                double idf = Math.Log((double)numDocs / (df + 1));
+                tfidf[kvp.Key] = tf * idf;
+            }
+            return tfidf;
+        }
+
+        private double CalcularComplejidad(string texto)
+        {
+            // Fórmula Fernández Huerta para español: 206.84 - (0.60 * silabas_por_palabra) - (1.02 * palabras_por_oracion)
+            var palabras = texto.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
+            var oraciones = Regex.Matches(texto, @"[.!?]").Count + 1;
+            var silabas = texto.Count(c => "aeiouáéíóú".Contains(c)) + (texto.Count(c => "y".Contains(c)) / 2); // Aprox
+            double spp = (double)silabas / palabras;
+            double ppo = (double)palabras / oraciones;
+            return 206.84 - (0.60 * spp) - (1.02 * ppo);
+        }
+
+        private string GenerarNubePalabras(Dictionary<string, int> freq)
+        {
+            // Representación textual: palabra:tamaño (basado en freq)
+            return string.Join(", ", freq.OrderByDescending(k => k.Value).Take(10).Select(k => $"{k.Key}:{k.Value * 10}pt"));
+        }
+
+        // Método nuevo: Exportar a JSON
+        public void ExportarResultado(AnalisisResult resultado, string path)
+        {
+            string json = JsonSerializer.Serialize(resultado, new JsonSerializerOptions { WriteIndented = true });
+            File.WriteAllText(path, json);
+        }
     }
 }
 
